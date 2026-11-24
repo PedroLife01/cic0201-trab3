@@ -1,0 +1,123 @@
+name: lab-seguranca
+
+x-roteado: &roteado
+  entrypoint: ["sh", "/usr/local/bin/rota.sh"]
+  cap_add: [NET_ADMIN]
+  init: true
+  depends_on: [firewall]
+
+# inhibit_ipv4: o host fica sem IP nas redes, senão dá pra contornar o firewall por ele
+# nat-unprotected: sem isso o Docker 28+ descarta no host os pacotes que vão pro firewall
+networks:
+  rede_clientes:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
+      com.docker.network.bridge.gateway_mode_ipv4: nat-unprotected
+    ipam:
+      config:
+        - subnet: 10.10.1.0/24
+          gateway: 10.10.1.1
+  rede_servidores:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
+      com.docker.network.bridge.gateway_mode_ipv4: nat-unprotected
+    ipam:
+      config:
+        - subnet: 10.10.2.0/24
+          gateway: 10.10.2.1
+
+services:
+  firewall:
+    build: ./firewall
+    hostname: firewall
+    cap_add: [NET_ADMIN, NET_RAW]
+    sysctls:
+      net.ipv4.ip_forward: "1"
+    environment:
+      CENARIO: ${CENARIO:-inseguro}
+    volumes:
+      - ./firewall:/firewall:ro
+    init: true
+    networks:
+      rede_clientes:
+        ipv4_address: 10.10.1.254
+      rede_servidores:
+        ipv4_address: 10.10.2.254
+
+  captura:
+    build: ./captura
+    network_mode: "service:firewall"
+    cap_add: [NET_ADMIN, NET_RAW]
+    depends_on: [firewall]
+    volumes:
+      - ./evidencias:/evidencias
+      - ./captura:/captura:ro
+    init: true
+    command: ["sleep", "infinity"]
+
+  cliente-comum:
+    <<: *roteado
+    build: ./clientes
+    hostname: cliente-comum
+    environment:
+      GATEWAY: 10.10.1.254
+    volumes:
+      - ./rede/rota.sh:/usr/local/bin/rota.sh:ro
+      - ./certs:/certs:ro
+    extra_hosts:
+      - "web.lab:10.10.2.10"
+      - "app:10.10.2.20"
+    networks:
+      rede_clientes:
+        ipv4_address: 10.10.1.10
+    command: ["sleep", "infinity"]
+
+  cliente-admin:
+    <<: *roteado
+    build: ./clientes
+    hostname: cliente-admin
+    environment:
+      GATEWAY: 10.10.1.254
+    volumes:
+      - ./rede/rota.sh:/usr/local/bin/rota.sh:ro
+      - ./certs:/certs:ro
+    extra_hosts:
+      - "web.lab:10.10.2.10"
+      - "app:10.10.2.20"
+    networks:
+      rede_clientes:
+        ipv4_address: 10.10.1.20
+    command: ["sleep", "infinity"]
+
+  web:
+    <<: *roteado
+    build: ./web
+    hostname: web
+    depends_on: [firewall, app]
+    environment:
+      GATEWAY: 10.10.2.254
+      CENARIO: ${CENARIO:-inseguro}
+    volumes:
+      - ./rede/rota.sh:/usr/local/bin/rota.sh:ro
+      - ./certs:/certs:ro
+    networks:
+      rede_servidores:
+        ipv4_address: 10.10.2.10
+    command: ["nginx", "-g", "daemon off;"]
+
+  app:
+    <<: *roteado
+    build: ./app
+    hostname: app
+    environment:
+      GATEWAY: 10.10.2.254
+      CENARIO: ${CENARIO:-inseguro}
+      HMAC_CHAVE: ${HMAC_CHAVE:-troque-esta-chave}
+    volumes:
+      - ./rede/rota.sh:/usr/local/bin/rota.sh:ro
+    networks:
+      rede_servidores:
+        ipv4_address: 10.10.2.20
+    command: ["python3", "-u", "/app/app.py"]

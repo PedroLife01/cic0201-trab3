@@ -1,0 +1,14 @@
+#!/usr/sbin/nft -f
+# cenário inseguro: encaminha tudo, só conta os pacotes
+# (não usar flush ruleset, apaga as regras do DNS interno do docker)
+
+table inet lab
+delete table inet lab
+
+table inet lab {
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        ip saddr 10.10.1.0/24 ip daddr 10.10.2.0/24 counter comment "clientes -> servidores"
+        ip saddr 10.10.2.0/24 ip daddr 10.10.1.0/24 counter comment "servidores -> clientes"
+    }
+}
