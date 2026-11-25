@@ -1,0 +1,40 @@
+#cenário inseguro, recusando tudo de base.
+
+table inet lab
+delete table inet lab
+
+table inet lab {
+    counter cliente_deny{
+        comment "Negados por um cliente"    
+    }
+    counter servidor_deny{
+        comment "Negados por um servidor"    
+    }
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+
+        #Regra stateful, aceita comunicações em progresso.
+        ct state established, related accept
+        
+        #Rejeita estados inválidos, conta.
+        ip daddr 10.10.1.0/24 ct state invalid counter name cliente_deny drop
+        ip daddr 10.10.2.0/24 ct state invalid counter name servidor_deny drop
+
+        #O cliente só aceita pacotes de resposta de conversas que ele começou
+        #Não sei se essa regra é necessária, talvez seja removida depois
+        ip daddr 10.10.1.0/24 ct direction reply accept
+
+        #Servidor web aceita nas portas 80 (http) e 443 (https), além de 8080 do admin.
+        ip daddr 10.10.2.10 tcp dport {80,443} accept
+        ip daddr 10.10.2.10 ip saddr 10.10.1.20 tcp dport 8080 accept
+
+
+        #Servidor app aceita somente redirecionados do web
+        ip daddr 10.10.2.20 ip saddr 10.10.2.10 tcp dport 8000 accept
+
+        #Conta rejeições. Ainda será implementado o outro sistema.
+        ip daddr 10.10.1.0/24 counter name cliente_deny
+        ip daddr 10.10.2.0/24 counter name servidor_deny
+
+    }
+}
