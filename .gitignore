@@ -1,3 +1,6 @@
 .env
 .env.tmp
 evidencias/teste-*.pcap
+certs/ca/
+certs/web/
+certs/publico/

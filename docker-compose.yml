@@ -8,6 +8,8 @@ x-roteado: &roteado
 
 # inhibit_ipv4: o host fica sem IP nas redes, senão dá pra contornar o firewall por ele
 # nat-unprotected: sem isso o Docker 28+ descarta no host os pacotes que vão pro firewall
+# certificados (make certs): clientes só recebem o ca.crt (certs/publico), o web só o
+# próprio par chave/certificado (certs/web) e a chave da CA (certs/ca) não entra em container
 networks:
   rede_clientes:
     driver: bridge
@@ -65,7 +67,7 @@ services:
       GATEWAY: 10.10.1.254
     volumes:
       - ./rede/rota.sh:/usr/local/bin/rota.sh:ro
-      - ./certs:/certs:ro
+      - ./certs/publico:/certs:ro
     extra_hosts:
       - "web.lab:10.10.2.10"
       - "app:10.10.2.20"
@@ -82,7 +84,7 @@ services:
       GATEWAY: 10.10.1.254
     volumes:
       - ./rede/rota.sh:/usr/local/bin/rota.sh:ro
-      - ./certs:/certs:ro
+      - ./certs/publico:/certs:ro
     extra_hosts:
       - "web.lab:10.10.2.10"
       - "app:10.10.2.20"
@@ -101,11 +103,11 @@ services:
       CENARIO: ${CENARIO:-inseguro}
     volumes:
       - ./rede/rota.sh:/usr/local/bin/rota.sh:ro
-      - ./certs:/certs:ro
+      - ./certs/web:/certs:ro
     networks:
       rede_servidores:
         ipv4_address: 10.10.2.10
-    command: ["nginx", "-g", "daemon off;"]
+    command: ["sh", "/usr/local/bin/iniciar-web.sh", "nginx", "-g", "daemon off;"]
 
   app:
     <<: *roteado

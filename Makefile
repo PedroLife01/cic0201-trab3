@@ -6,26 +6,36 @@ SEG ?= 30
 LADO ?= clientes
 FILTRO ?=
 
-.PHONY: help up down inseguro protegido captura captura-iniciar captura-parar analisar m1 test status logs
+.PHONY: help certs up down inseguro protegido captura captura-iniciar captura-parar analisar analisar-tls m1 m2 m3 bloqueios test status logs
 
 help:
-	@echo "up, down, inseguro, protegido, captura, captura-iniciar, captura-parar,"
-	@echo "analisar, m1, test, status, logs (ver README)"
+	@echo "certs, up, down, inseguro, protegido, captura, captura-iniciar, captura-parar,"
+	@echo "analisar, analisar-tls, m1, m2, m3, bloqueios, test, status, logs (ver README)"
 
 .env:
 	cp .env.example .env
 
-up: .env
+# CA do lab e certificado do web.lab; só gera se ainda não existir
+CERT = certs/web/web.lab.crt
+$(CERT):
+	sh scripts/gerar_certs.sh
+
+# refaz o certificado do servidor (reaproveita a CA); use FORCAR=1 para uma CA nova
+certs:
+	sh scripts/gerar_certs.sh $(if $(FORCAR),-f)
+	@echo "se o lab estiver no ar, recarregue o web: docker compose restart web"
+
+up: .env $(CERT)
 	$(COMPOSE) up -d --build
 
 down:
 	$(COMPOSE) down --remove-orphans
 
-inseguro: .env
+inseguro: .env $(CERT)
 	sh scripts/definir_cenario.sh inseguro
 	$(COMPOSE) up -d --build
 
-protegido: .env
+protegido: .env $(CERT)
 	sh scripts/definir_cenario.sh protegido
 	$(COMPOSE) up -d --build
 
@@ -41,8 +51,21 @@ captura-parar:
 analisar:
 	$(COMPOSE) exec captura sh /captura/analisar_http.sh /evidencias/$(NOME).pcap
 
+analisar-tls:
+	$(COMPOSE) exec captura sh /captura/analisar_tls.sh /evidencias/$(NOME).pcap
+
 m1:
 	sh scripts/m1_login_http.sh
+
+m2:
+	sh scripts/m2_tls.sh
+
+m3:
+	sh scripts/m3_autenticacao.sh
+
+# registros de bloqueio do firewall (ulogd2, só o cenário protegido registra)
+bloqueios:
+	$(COMPOSE) exec firewall tail -n 30 /var/log/ulogd/bloqueios.log
 
 test:
 	@falhas=0; \
