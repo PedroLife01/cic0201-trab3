@@ -33,8 +33,9 @@ table inet lab {
         ip daddr 10.10.2.20 ip saddr 10.10.2.10 tcp dport 8000 accept
 
         #Conta rejeições. Ainda será implementado o outro sistema.
-        ip daddr 10.10.1.0/24 counter name cliente_deny
-        ip daddr 10.10.2.0/24 counter name servidor_deny
+
+        ip daddr 10.10.1.0/24 log prefix "CLIENT DENY: " counter name cliente_deny
+        ip daddr 10.10.2.0/24 log prefix "SERVER DENY: " counter name servidor_deny
 
     }
 }
