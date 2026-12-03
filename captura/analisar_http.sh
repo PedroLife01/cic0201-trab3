@@ -1,7 +1,33 @@
 #!/bin/sh
 # mostra o que dá pra ler de um pcap com tráfego HTTP
-# uso: analisar_http.sh arquivo.pcap
+# uso: analisar_http.sh [-c] arquivo.pcap
+#   sem -c: resumo curto, para o terminal (o conteúdo em si se vê no Wireshark)
+#   com -c: relatório completo, com o tráfego (as demonstrações gravam em evidencias/*-analise.txt)
+[ "$1" = -c ] && { completo=1; shift; }
 arq="$1"
+T="tshark -r $arq"
+
+if [ -z "$completo" ]; then
+    pacotes=$(tcpdump -r "$arq" -nn 2>/dev/null | wc -l)
+    conexoes=$($T -q -z conv,tcp 2>/dev/null | grep -c '<->')
+    echo "$pacotes pacotes, $conexoes conexão(ões) TCP"
+    # cada requisição com o código da resposta (casadas pelo frame da requisição)
+    reqs=$($T -Y http -T fields -e frame.number -e http.request.method -e http.request.uri \
+                -e http.request_in -e http.response.code 2>/dev/null | awk -F'\t' '
+        $2 != "" { n++; f[n] = $1; r[$1] = $2 " " $3 }
+        $5 != "" { c[$4] = $5 }
+        END { for (i = 1; i <= n; i++)
+                  printf "%s%s -> %s", (i > 1 ? ", " : ""), r[f[i]], (f[i] in c ? c[f[i]] : "sem resposta") }')
+    echo "requisições HTTP em claro: ${reqs:-nenhuma}"
+    frames() { $T -Y "$1" -T fields -e frame.number 2>/dev/null | paste -sd, -; }
+    f=$(frames 'urlencoded-form.key == "senha"')
+    [ -n "$f" ] && echo "senha legível: SIM, frame(s) $f (Wireshark: urlencoded-form)" \
+                || echo "senha legível: NÃO"
+    f=$(frames 'http.cookie or http.set_cookie')
+    [ -n "$f" ] && echo "cookie de sessão legível: SIM, frame(s) $f (Wireshark: http.cookie or http.set_cookie)" \
+                || echo "cookie de sessão legível: NÃO"
+    exit 0
+fi
 
 titulo() {
     echo "-----------------------------------------------------------"

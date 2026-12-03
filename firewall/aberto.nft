@@ -1,7 +1,6 @@
 #!/usr/sbin/nft -f
 # cenário inseguro: encaminha tudo, só conta os pacotes
-# (não usar flush ruleset, apaga as regras do DNS interno do docker)
-
+# (não usar flush ruleset, apaga as regras do DNS interno do Docker)
 table inet lab
 delete table inet lab
 

@@ -1,68 +1,43 @@
 #!/bin/sh
-# uso:
-#   capturar.sh por <segundos> <nome> [lado] [filtro]
-#   capturar.sh iniciar <nome> [lado] [filtro]
-#   capturar.sh parar
-# lado = clientes (padrão), servidores ou any
+# uso: capturar.sh iniciar <nome> [lado] [filtro...]   grava em /evidencias/<nome>.pcap
+#      capturar.sh parar                               encerra todas as capturas iniciadas
+#      capturar.sh por <segundos> <nome> [lado] [filtro...]
+# lado: clientes (padrão), servidores ou any. Dá para ter mais de uma captura ao mesmo tempo.
 set -e
 
-interface() {
-    case "$1" in
-        clientes)   ip -o -4 addr show | awk '$4 ~ /^10\.10\.1\./ {print $2; exit}' ;;
-        servidores) ip -o -4 addr show | awk '$4 ~ /^10\.10\.2\./ {print $2; exit}' ;;
-        any)        echo any ;;
-        *)          echo "lado inválido: $1" >&2; exit 2 ;;
-    esac
-}
-
-conta_pacotes() {
-    tcpdump -r "$1" -nn 2>/dev/null | wc -l
-}
-
-corrige_dono() {
-    if [ -n "$HOST_UID" ]; then
-        chown "$HOST_UID:${HOST_GID:-$HOST_UID}" "$1" 2>/dev/null || true
-    fi
-}
-
-acao="$1"
-shift
-
-case "$acao" in
-    por)
-        seg="$1"; nome="$2"; lado="${3:-clientes}"
-        if [ $# -ge 3 ]; then shift 3; else shift $#; fi
-        iface=$(interface "$lado")
-        arq="/evidencias/$nome.pcap"
-        echo "[captura] ${seg}s em $iface ($lado) -> evidencias/$nome.pcap"
-        # sem --immediate-mode os últimos pacotes se perdiam ao parar
-        timeout -s INT "$seg" tcpdump -i "$iface" -nn -U --immediate-mode -Z root -w "$arq" "$@" || true
-        corrige_dono "$arq"
-        echo "[captura] $(conta_pacotes "$arq") pacotes"
-        ;;
+case "$1" in
     iniciar)
-        nome="$1"; lado="${2:-clientes}"
-        if [ $# -ge 2 ]; then shift 2; else shift $#; fi
-        iface=$(interface "$lado")
-        arq="/evidencias/$nome.pcap"
-        pkill -INT tcpdump 2>/dev/null && sleep 1 || true
-        tcpdump -i "$iface" -nn -U --immediate-mode -Z root -w "$arq" "$@" > /tmp/tcpdump.log 2>&1 &
-        echo "$arq" > /tmp/captura_atual
+        nome="$2"; lado="${3:-clientes}"
+        [ $# -ge 3 ] && shift 3 || shift $#
+        case "$lado" in
+            clientes)   iface=$(ip -o -4 addr | awk '$4 ~ /^10\.10\.1\./ {print $2}') ;;
+            servidores) iface=$(ip -o -4 addr | awk '$4 ~ /^10\.10\.2\./ {print $2}') ;;
+            any)        iface=any ;;
+            *)          echo "lado inválido: $lado" >&2; exit 2 ;;
+        esac
+        # --immediate-mode: sem ele os últimos pacotes se perdiam ao parar
+        tcpdump -i "$iface" -nn -U --immediate-mode -Z root -w "/evidencias/$nome.pcap" "$@" > "/tmp/$nome.log" 2>&1 &
+        echo "/evidencias/$nome.pcap" >> /tmp/capturas
         sleep 1
         echo "[captura] iniciada em $iface ($lado) -> evidencias/$nome.pcap"
         ;;
     parar)
-        if ! pkill -INT tcpdump 2>/dev/null; then
-            echo "[captura] nenhuma captura rodando"
-            exit 0
-        fi
+        pkill -INT tcpdump || { echo "[captura] nenhuma captura rodando"; exit 0; }
         sleep 1
-        arq=$(cat /tmp/captura_atual)
-        corrige_dono "$arq"
-        echo "[captura] encerrada: ${arq#/} ($(conta_pacotes "$arq") pacotes)"
+        for arq in $(cat /tmp/capturas); do
+            chown --reference=/evidencias "$arq"   # o arquivo fica com o dono da pasta no host
+            echo "[captura] encerrada: ${arq#/} ($(tcpdump -r "$arq" -nn 2>/dev/null | wc -l) pacotes)"
+        done
+        rm -f /tmp/capturas
+        ;;
+    por)
+        seg="$2"; shift 2
+        sh "$0" iniciar "$@"
+        sleep "$seg"
+        sh "$0" parar
         ;;
     *)
-        echo "uso: capturar.sh por|iniciar|parar ..." >&2
+        echo "uso: capturar.sh iniciar|parar|por ..." >&2
         exit 2
         ;;
 esac

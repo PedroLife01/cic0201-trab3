@@ -1,53 +1,30 @@
 #!/usr/sbin/nft -f
-# cenário protegido: só passam as conexões que a aplicação precisa, o resto é descartado
-# (policy drop) e registrado. Os registros vão para o grupo NFLOG 1, que o ulogd2 grava
-# em /var/log/ulogd/bloqueios.log no firewall (ver extra.sh; make bloqueios mostra).
-# (não usar flush ruleset, apaga as regras do DNS interno do docker)
+# cenário protegido: só passam as conexões que a aplicação precisa; o resto cai na
+# policy drop e é contado e registrado (NFLOG grupo 1 -> ulogd2 -> bloqueios.log)
 #
-# Política:
-#   rede de clientes (10.10.1.0/24) -> web 10.10.2.10:80 e :443    permitido (80 só redireciona para o 443)
-#   cliente-admin (10.10.1.20)      -> web 10.10.2.10:8080         permitido (administração)
-#   qualquer outra conexão nova clientes -> servidores           bloqueada e registrada (ex.: app:8000, web:22, ping)
-#   qualquer conexão nova servidores -> clientes                 bloqueada e registrada
-#   respostas de conexões já aceitas                             permitidas (stateful)
+#   rede de clientes 10.10.1.0/24 -> web 10.10.2.10:80, :443    permitido (80 só redireciona)
+#   cliente-admin 10.10.1.20      -> web 10.10.2.10:8080        permitido (administração)
+#   respostas de conexões já aceitas                          permitidas (stateful)
+#   qualquer outra conexão clientes <-> servidores            bloqueada e registrada
+#                                                             (ex.: app:8000, web:22, ping)
 #
-# web -> app:8000 não aparece aqui: os dois estão na mesma rede (10.10.2.0/24) e conversam
-# direto pela bridge, sem passar pelo firewall. Por isso uma regra para isso no forward
-# nunca seria usada. Isolar o app do resto da rede de servidores exigiria pôr ele numa
-# sub-rede própria atrás do firewall (limitação da topologia atual).
-
+# web -> app:8000 não passa por aqui: os dois estão na mesma rede e conversam direto pela
+# bridge. Isolar o app exigiria uma sub-rede própria atrás do firewall.
+# (não usar flush ruleset, apaga as regras do DNS interno do Docker)
 table inet lab
 delete table inet lab
 
 table inet lab {
-    counter cliente_deny {
-        comment "pacotes bloqueados com destino na rede de clientes"
-    }
-    counter servidor_deny {
-        comment "pacotes bloqueados com destino na rede de servidores"
-    }
-
     chain forward {
         type filter hook forward priority filter; policy drop;
 
-        # stateful: respostas e pacotes relacionados a conexões já aceitas
-        # (cobre também as respostas que voltam para os clientes)
         ct state established,related accept
 
-        # pacotes que não pertencem a nenhuma conexão válida
-        ct state invalid limit rate 10/second burst 20 packets log prefix "lab BLOQUEIO invalido:" group 1
-        ip daddr 10.10.1.0/24 ct state invalid counter name cliente_deny drop
-        ip daddr 10.10.2.0/24 ct state invalid counter name servidor_deny drop
-
-        # web: HTTP e HTTPS para toda a rede de clientes; administração só para o cliente-admin
         ip saddr 10.10.1.0/24 ip daddr 10.10.2.10 tcp dport { 80, 443 } ct state new accept
         ip saddr 10.10.1.20 ip daddr 10.10.2.10 tcp dport 8080 ct state new accept
 
-        # todo o resto cai na policy drop; antes disso conta e registra
-        # (limit evita que uma varredura encha o log)
-        ip saddr 10.10.1.0/24 ip daddr 10.10.2.0/24 limit rate 10/second burst 20 packets log prefix "lab BLOQUEIO cliente->servidor:" group 1
-        ip saddr 10.10.2.0/24 ip daddr 10.10.1.0/24 limit rate 10/second burst 20 packets log prefix "lab BLOQUEIO servidor->cliente:" group 1
-        ip daddr 10.10.1.0/24 counter name cliente_deny
-        ip daddr 10.10.2.0/24 counter name servidor_deny
+        # limit evita que uma varredura encha o log
+        ip saddr 10.10.1.0/24 ip daddr 10.10.2.0/24 counter limit rate 10/second burst 20 packets log prefix "lab BLOQUEIO cliente->servidor:" group 1
+        ip saddr 10.10.2.0/24 ip daddr 10.10.1.0/24 counter limit rate 10/second burst 20 packets log prefix "lab BLOQUEIO servidor->cliente:" group 1
     }
 }

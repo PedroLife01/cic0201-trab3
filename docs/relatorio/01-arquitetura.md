@@ -30,7 +30,7 @@ Tabela 1: componentes do ambiente.
 
 Cada rede do Docker é uma bridge do Linux, então os containers de uma mesma rede se comunicam diretamente e, para passar de uma rede para a outra, é preciso um roteador. Esse papel ficou com o container `firewall`, que tem uma interface em cada rede e o encaminhamento IPv4 habilitado (`net.ipv4.ip_forward=1`).
 
-Ao subir, clientes e servidores executam o script `rede/rota.sh`, que troca a rota padrão para o IP do firewall na sua rede (10.10.1.254 nos clientes e 10.10.2.254 nos servidores). Assim tanto a ida quanto a volta passam pelo firewall, o que é necessário para as regras com estado do Módulo 4. O firewall não faz NAT, então o servidor e os logs veem o IP real de cada cliente.
+Ao subir, clientes e servidores trocam a rota padrão (`ip route replace default`, no `entrypoint` do compose) para o IP do firewall na sua rede (10.10.1.254 nos clientes e 10.10.2.254 nos servidores). Assim tanto a ida quanto a volta passam pelo firewall, o que é necessário para as regras com estado do Módulo 4. O firewall não faz NAT, então o servidor e os logs veem o IP real de cada cliente.
 
 Durante a montagem tivemos dois problemas com o próprio Docker:
 

@@ -1,13 +1,36 @@
 #!/bin/sh
 # mostra o que dá pra ler de um pcap com tráfego TLS (Módulo 2)
-# uso: analisar_tls.sh arquivo.pcap
+# uso: analisar_tls.sh [-c] arquivo.pcap
+#   sem -c: resumo curto, para o terminal (o handshake em si se vê no Wireshark)
+#   com -c: relatório completo (as demonstrações gravam em evidencias/*-analise.txt)
 # a porta 8080 (administração) também é tratada como TLS
+[ "$1" = -c ] && { completo=1; shift; }
 arq="$1"
 T="tshark -r $arq -d tcp.port==8080,tls"
 
-if [ ! -f "$arq" ]; then
-    echo "uso: $0 arquivo.pcap" >&2
-    exit 2
+if [ -z "$completo" ]; then
+    pacotes=$(tcpdump -r "$arq" -nn 2>/dev/null | wc -l)
+    conexoes=$(tshark -r "$arq" -q -z conv,tcp 2>/dev/null | grep -c '<->')
+    echo "$pacotes pacotes, $conexoes conexão(ões) TCP"
+    # no 1.3 a versão real vem na extensão supported_versions do Server Hello
+    v=$($T -Y "tls.handshake.type == 2" -T fields -e tls.handshake.extensions.supported_version \
+            -e tls.handshake.version 2>/dev/null | head -1 | tr '\t' ' ' | awk '{print $1}')
+    case "$v" in 0x0304) v="TLS 1.3" ;; 0x0303) v="TLS 1.2" ;; esac
+    hs=$($T -Y "tls.handshake.type == 2 || tls.handshake.type == 12" -O tls -V 2>/dev/null)
+    cifra=$(echo "$hs" | sed -n 's/.*Cipher Suite: \([^ ]*\).*/\1/p' | head -1)
+    grupo=$(echo "$hs" | sed -n 's/.*\(Key Share Entry: Group\|Named Curve\): \([^ ,]*\).*/\2/p' | head -1)
+    [ -n "$v" ] && echo "negociado: $v, $cifra, grupo $grupo (Wireshark: tls.handshake.type == 2)" \
+                || echo "negociado: nenhum Server Hello na captura"
+    sni=$($T -Y "tls.handshake.type == 1" -T fields -e tls.handshake.extensions_server_name 2>/dev/null | sort -u | paste -sd, -)
+    echo "nome do servidor (SNI) em claro no Client Hello: ${sni:-nenhum}"
+    f=$($T -Y "tls.handshake.type == 11" -T fields -e frame.number 2>/dev/null | paste -sd, -)
+    [ -n "$f" ] && echo "certificado em claro: SIM, frame(s) $f (Wireshark: tls.handshake.type == 11)" \
+                || echo "certificado em claro: NÃO (TLS 1.3 cifra tudo depois do Server Hello)"
+    echo "pacotes com Application Data (cifrado): $($T -Y tls.app_data 2>/dev/null | wc -l)"
+    n=$(tcpdump -r "$arq" -nn -A 2>/dev/null | grep -cE 'senha=|usuario=|sessao=|Set-Cookie|POST /login|area-protegida')
+    [ "$n" -eq 0 ] && echo "senha, cookie ou HTTP legível: NÃO" \
+                   || echo "senha, cookie ou HTTP legível: SIM ($n ocorrências)"
+    exit 0
 fi
 
 titulo() {
