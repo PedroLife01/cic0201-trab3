@@ -5,21 +5,25 @@
 #   com -c: relatório completo, com o tráfego (as demonstrações gravam em evidencias/*-analise.txt)
 [ "$1" = -c ] && { completo=1; shift; }
 arq="$1"
-T="tshark -r $arq"
+if [ -z "$arq" ] || [ ! -r "$arq" ]; then
+    echo "arquivo não encontrado: ${arq:-<vazio>} (use NOME=<arquivo_sem_pcap>)" >&2
+    exit 1
+fi
+ts() { tshark -r "$arq" "$@"; }
 
 if [ -z "$completo" ]; then
     pacotes=$(tcpdump -r "$arq" -nn 2>/dev/null | wc -l)
-    conexoes=$($T -q -z conv,tcp 2>/dev/null | grep -c '<->')
+    conexoes=$(ts -q -z conv,tcp 2>/dev/null | grep -c '<->')
     echo "$pacotes pacotes, $conexoes conexão(ões) TCP"
     # cada requisição com o código da resposta (casadas pelo frame da requisição)
-    reqs=$($T -Y http -T fields -e frame.number -e http.request.method -e http.request.uri \
-                -e http.request_in -e http.response.code 2>/dev/null | awk -F'\t' '
+    reqs=$(ts -Y http -T fields -e frame.number -e http.request.method -e http.request.uri \
+              -e http.request_in -e http.response.code 2>/dev/null | awk -F'\t' '
         $2 != "" { n++; f[n] = $1; r[$1] = $2 " " $3 }
         $5 != "" { c[$4] = $5 }
         END { for (i = 1; i <= n; i++)
                   printf "%s%s -> %s", (i > 1 ? ", " : ""), r[f[i]], (f[i] in c ? c[f[i]] : "sem resposta") }')
     echo "requisições HTTP em claro: ${reqs:-nenhuma}"
-    frames() { $T -Y "$1" -T fields -e frame.number 2>/dev/null | paste -sd, -; }
+    frames() { ts -Y "$1" -T fields -e frame.number 2>/dev/null | paste -sd, -; }
     f=$(frames 'urlencoded-form.key == "senha"')
     [ -n "$f" ] && echo "senha legível: SIM, frame(s) $f (Wireshark: urlencoded-form)" \
                 || echo "senha legível: NÃO"
