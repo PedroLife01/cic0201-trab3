@@ -1,6 +1,7 @@
 .env
 .env.tmp
-evidencias/teste-*.pcap
+evidencias/*
+!evidencias/.gitkeep
 certs/ca/
 certs/web/
 certs/publico/
