@@ -4,12 +4,13 @@
 # e a análise completa em evidencias/m1-login-http-analise.txt
 set -e
 . scripts/comum.sh
+exige_cenario inseguro
+trap limpa_captura EXIT INT TERM
 NOME=m1-login-http
 UA="-A 'Mozilla/5.0 (cliente-comum)'"
 COD="-s -o /dev/null -w '%{http_code}\n'"
 
 echo "M1 - login por HTTP, cenário $cenario"
-[ "$cenario" = inseguro ] || echo "aviso: o M1 é para o cenário inseguro (make inseguro)"
 
 passo "cliente-comum faz login em http://web.lab (captura no firewall, porta 80)"
 inicia_captura $NOME clientes tcp port 80

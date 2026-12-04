@@ -6,11 +6,31 @@ SEG ?= 30
 LADO ?= clientes
 FILTRO ?=
 
-.PHONY: help certs up down inseguro protegido captura captura-iniciar captura-parar analisar analisar-tls m1 m2 m3 m4 bloqueios test status logs
+.PHONY: help certs up down inseguro protegido captura captura-iniciar captura-parar analisar analisar-tls m1 m2 m3 m4 bloqueios test test-all clean status logs
 
 help:
-	@echo "certs, up, down, inseguro, protegido, captura, captura-iniciar, captura-parar,"
-	@echo "analisar, analisar-tls, m1, m2, m3, m4, bloqueios, test, status, logs (ver README)"
+	@echo "Ambiente:"
+	@echo "  make inseguro          sobe o lab no cenário inseguro (HTTP, firewall aberto)"
+	@echo "  make protegido         sobe o lab no cenário protegido (HTTPS/TLS, firewall restritivo)"
+	@echo "  make up / down         sobe no cenário atual do .env / derruba todos os containers"
+	@echo "  make certs [FORCAR=1]  refaz certificado do web.lab (FORCAR=1 gera nova CA)"
+	@echo "  make status / logs     mostra containers, rotas e regras / acompanha logs"
+	@echo "  make bloqueios         últimos registros de bloqueio do firewall (cenário protegido)"
+	@echo ""
+	@echo "Demonstrações e testes:"
+	@echo "  make m1                Módulo 1: login HTTP em claro e sequestro de sessão (inseguro)"
+	@echo "  make m2                Módulo 2: TLS 1.3/1.2, certificado e HSTS (protegido)"
+	@echo "  make m3                Módulo 3: autenticação Argon2id e integridade HMAC (ambos)"
+	@echo "  make m4                Módulo 4: firewall, contadores, logs e captura dupla (ambos)"
+	@echo "  make test              roda todos os tests/test_*.sh no cenário atual"
+	@echo "  make test-all          valida os cenários inseguro e protegido em sequência"
+	@echo ""
+	@echo "Captura e limpeza:"
+	@echo "  make captura           captura por SEG segundos em evidencias/NOME.pcap"
+	@echo "  make captura-iniciar / captura-parar   captura manual"
+	@echo "  make analisar NOME=x   resumo HTTP (COMPLETO=1 para relatório completo)"
+	@echo "  make analisar-tls NOME=x               resumo TLS (COMPLETO=1 para completo)"
+	@echo "  make clean             remove evidências geradas (mantém evidencias/.gitkeep)"
 
 # primeira execução: .env com uma HMAC_CHAVE aleatória
 .env:
@@ -69,6 +89,15 @@ bloqueios:
 test:
 	@falhas=0; for t in tests/test_*.sh; do echo "== $$t"; sh $$t || falhas=$$((falhas + 1)); done; \
 	echo "== arquivos com falha: $$falhas"; [ $$falhas -eq 0 ]
+
+test-all:
+	$(MAKE) inseguro
+	$(MAKE) test
+	$(MAKE) protegido
+	$(MAKE) test
+
+clean:
+	find evidencias -mindepth 1 ! -name .gitkeep -delete
 
 status:
 	$(COMPOSE) ps

@@ -5,10 +5,9 @@
 # em evidencias/m2-login-tls1x-analise.txt
 set -e
 . scripts/comum.sh
-[ "$cenario" = protegido ] || { echo "rode 'make protegido' antes" >&2; exit 1; }
+exige_cenario protegido
+trap limpa_captura EXIT INT TERM
 S="openssl s_client -connect web.lab:443 -servername web.lab"
-# código de saída do curl (60 = certificado não validado)
-rc_curl() { cli "curl -s -o /dev/null $1; echo \$?"; }
 
 echo "M2 - TLS, cenário $cenario ($URL)"
 

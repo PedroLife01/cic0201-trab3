@@ -6,10 +6,29 @@ CURL="curl -s --max-time 5 --cacert $CA"
 LOGIN="usuario=alice&senha=SenhaSecreta123"
 
 cenario=$($DC exec -T web printenv CENARIO 2>/dev/null | tr -d '\r')
-if [ "$cenario" = protegido ]; then URL=https://web.lab; else cenario=inseguro; URL=http://web.lab; fi
+if [ "$cenario" = protegido ]; then URL=https://web.lab; else URL=http://web.lab; fi
+
+# garante que o laboratório está no ar (e opcionalmente em um cenário específico)
+exige_lab() {
+    if [ -z "$cenario" ]; then
+        echo "erro: o laboratório não está no ar (rode 'make inseguro' ou 'make protegido' antes)" >&2
+        exit 1
+    fi
+}
+exige_cenario() {
+    exige_lab
+    if [ "$cenario" != "$1" ]; then
+        echo "erro: este script exige o cenário $1 (atual: $cenario; rode 'make $1' antes)" >&2
+        exit 1
+    fi
+}
 
 # roda no cliente-comum e devolve a saída
 cli() { $DC exec -T cliente-comum sh -c "$1" 2>/dev/null | tr -d '\r'; }
+# código de saída do curl no cliente-comum (60 = certificado não validado)
+rc_curl() { cli "curl -s -o /dev/null --max-time 5 $1; echo \$?"; }
+# HMAC-SHA256 no host (usado no M3 e em test_app.sh para conferir o cálculo da app)
+hmac_sha256() { printf '%s' "$1" | openssl dgst -sha256 -hmac "$2" | sed 's/^.*= //'; }
 
 # saída das demonstrações (scripts/m*.sh): passos numerados e uma linha por resultado.
 # O tráfego em si não vai para o terminal: fica no .pcap (Wireshark) e em evidencias/.
@@ -21,12 +40,19 @@ falhou() { printf '    FALHOU  %s\n' "$1"; n_falhou=$((n_falhou + 1)); }
 # resultado "descrição" obtido esperado -> "OK  descrição: obtido" ou FALHOU com o esperado
 resultado() { if [ "$2" = "$3" ]; then deu_ok "$1: $2"; else falhou "$1: ${2:-nada} (esperado $3)"; fi; }
 codigo() { resultado "$1" "HTTP ${2:-000}" "HTTP $3"; }
-resumo() { printf '\n%s: %s OK, %s FALHOU\n' "$1" "$n_ok" "$n_falhou"; }
+resumo() { printf '\n%s: %s OK, %s FALHOU\n' "$1" "$n_ok" "$n_falhou"; [ "$n_falhou" -eq 0 ]; }
 
 # captura no firewall: inicia em silêncio e, ao parar, mostra onde cada .pcap foi salvo
 CAP="$DC exec -T captura sh /captura"
-inicia_captura() { $CAP/capturar.sh iniciar "$@" > /dev/null; }
-para_captura() { $CAP/capturar.sh parar | sed -n 's/^\[captura\] encerrada: /    .pcap   /p'; }
+captura_ativa=0
+inicia_captura() { captura_ativa=1; $CAP/capturar.sh iniciar "$@" > /dev/null; }
+para_captura() { captura_ativa=0; $CAP/capturar.sh parar | sed -n 's/^\[captura\] encerrada: /    .pcap   /p'; }
+limpa_captura() {
+    if [ "$captura_ativa" -eq 1 ]; then
+        $CAP/capturar.sh parar > /dev/null 2>&1 || true
+        captura_ativa=0
+    fi
+}
 
 # conexão TCP de um container para destino:porta -> PERMITIDO ou BLOQUEADO
 # (o web não tem nc, então usa o /dev/tcp do bash)

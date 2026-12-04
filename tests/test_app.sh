@@ -33,7 +33,6 @@ igual "/mensagem sem sessão" "$(cli "$COD $URL/mensagem")" 401
 resp=$(cli "$CURL -b /tmp/t $URL/mensagem")
 m=$(echo "$resp" | sed -n 's/^mensagem: //p')
 h=$(echo "$resp" | sed -n 's/^hmac-sha256: //p')
-hmac_sha256() { printf '%s' "$1" | openssl dgst -sha256 -hmac "$2" | sed 's/^.*= //'; }
 igual "HMAC é HMAC-SHA256 com a HMAC_CHAVE" "$h" "$(hmac_sha256 "$m" "$($DC exec -T app printenv HMAC_CHAVE | tr -d '\r')")"
 
 verifica() { cli "$COD --data-urlencode 'mensagem=$1' --data-urlencode 'hmac=$2' $URL/verificar"; }

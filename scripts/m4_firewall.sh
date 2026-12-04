@@ -5,6 +5,7 @@
 #   m4-bloqueio-<cenário>-*.pcap       captura dos dois lados (Wireshark)
 #   m4-bloqueio-<cenário>-analise.txt  os pacotes das duas capturas (tcpdump)
 . scripts/comum.sh
+exige_lab
 ARQ="evidencias/m4-conexoes-$cenario.txt"
 NOME=m4-bloqueio-$cenario
 
@@ -16,7 +17,10 @@ testa() {
     [ "$r" = "$esperado" ] && deu_ok "$linha" || falhou "$linha (esperado $esperado)"
 }
 
+status_arq=$(mktemp)
+trap 'rm -f "$status_arq"' EXIT INT TERM
 {
+trap limpa_captura EXIT INT TERM
 echo "M4 - firewall, cenário $cenario ($(date -Iseconds))"
 
 passo "regras carregadas no firewall"
@@ -87,7 +91,7 @@ done
 } > evidencias/$NOME-analise.txt
 info "pacotes das duas capturas em evidencias/$NOME-analise.txt"
 
-resumo M4
+if resumo M4; then echo 0 > "$status_arq"; else echo 1 > "$status_arq"; fi
 } 2>&1 | tee "$ARQ"
 
 # só no arquivo: regras completas e registros de bloqueio
@@ -99,3 +103,6 @@ echo
 echo "registros de bloqueio (tail -n 20 /var/log/ulogd/bloqueios.log):"
 $DC exec -T firewall tail -n 20 /var/log/ulogd/bloqueios.log | sed 's/^/    /'
 } >> "$ARQ"
+
+rc=$(cat "$status_arq" 2>/dev/null)
+exit "${rc:-1}"

@@ -3,8 +3,6 @@
 . scripts/comum.sh
 echo "-- cenário: $cenario"
 cod() { cli "curl -s -o /dev/null -w '%{http_code}' --max-time 5 $1"; }
-# código de saída do curl (60 = certificado não validado)
-rc() { cli "curl -s -o /dev/null --max-time 5 $1; echo \$?"; }
 cabecalhos() { cli "curl -s -D - -o /dev/null --cacert $CA $1"; }
 
 echo "-- certificados"
@@ -31,8 +29,8 @@ igual "https://web.lab/ com a CA" "$(cod "--cacert $CA https://web.lab/")" 200
 case "$(cabecalhos https://web.lab/)" in *"Strict-Transport-Security: max-age=31536000"*) ok "HSTS no HTTPS" ;; *) falha "sem HSTS no HTTPS" ;; esac
 case "$(cli "curl -s -D - -o /dev/null http://web.lab/")" in *Strict-Transport*) falha "HSTS no HTTP" ;; *) ok "sem HSTS no HTTP" ;; esac
 case "$(cabecalhos https://web.lab/)" in *"Server: nginx"[0-9/]*) falha "Server com versão" ;; *) ok "Server sem versão" ;; esac
-igual "sem a CA o curl recusa" "$(rc https://web.lab/)" 60
-igual "nome errado o curl recusa" "$(rc "--cacert $CA --resolve outro.lab:443:10.10.2.10 https://outro.lab/")" 60
+igual "sem a CA o curl recusa" "$(rc_curl https://web.lab/)" 60
+igual "nome errado o curl recusa" "$(rc_curl "--cacert $CA --resolve outro.lab:443:10.10.2.10 https://outro.lab/")" 60
 
 p=$(cli "openssl s_client -brief -connect web.lab:443 -servername web.lab -CAfile $CA -verify_return_error </dev/null 2>&1 | grep 'Protocol version'")
 case "$p" in *TLSv1.3*) ok "negocia TLS 1.3 por padrão" ;; *) falha "versão negociada: '$p'" ;; esac
