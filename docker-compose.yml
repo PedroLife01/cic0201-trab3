@@ -21,7 +21,9 @@ x-roteado: &roteado
   entrypoint: ["sh", "-c", 'ip route replace default via "$$GATEWAY" && exec "$$@"', "rota"]
   cap_add: [NET_ADMIN]
   init: true
-  depends_on: [firewall]
+  depends_on:
+    firewall:
+      condition: service_healthy
 
 # certificados (make certs): clientes só recebem o ca.crt (certs/publico), o web só o
 # próprio par chave/certificado (certs/web) e a chave da CA (certs/ca) não entra em container
@@ -41,6 +43,12 @@ services:
     environment: {CENARIO: "${CENARIO:-inseguro}"}
     volumes: [./firewall:/firewall:ro]
     init: true
+    healthcheck:
+      test: ["CMD-SHELL", "nft list table inet lab >/dev/null 2>&1 && test -f /var/log/ulogd/bloqueios.log"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+      start_period: 1s
     networks:
       rede_clientes: {ipv4_address: 10.10.1.254}
       rede_servidores: {ipv4_address: 10.10.2.254}
@@ -50,7 +58,9 @@ services:
     build: ./captura
     network_mode: "service:firewall"
     cap_add: [NET_ADMIN, NET_RAW]
-    depends_on: [firewall]
+    depends_on:
+      firewall:
+        condition: service_healthy
     volumes: [./evidencias:/evidencias, ./captura:/captura:ro]
     init: true
     command: ["sleep", "infinity"]
@@ -67,7 +77,11 @@ services:
   web:
     <<: *roteado
     build: ./web
-    depends_on: [firewall, app]
+    depends_on:
+      firewall:
+        condition: service_healthy
+      app:
+        condition: service_healthy
     environment: {GATEWAY: 10.10.2.254, CENARIO: "${CENARIO:-inseguro}"}
     volumes:
       - ./web/nginx.conf:/etc/nginx/nginx.conf:ro
@@ -80,5 +94,11 @@ services:
     <<: *roteado
     build: ./app
     environment: {GATEWAY: 10.10.2.254, CENARIO: "${CENARIO:-inseguro}", HMAC_CHAVE: "${HMAC_CHAVE:-troque-esta-chave}"}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/saude', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 1s
     networks: {rede_servidores: {ipv4_address: 10.10.2.20}}
     command: ["python3", "-u", "/app/app.py"]

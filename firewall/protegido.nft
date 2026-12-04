@@ -18,13 +18,18 @@ table inet lab {
     chain forward {
         type filter hook forward priority filter; policy drop;
 
-        ct state established,related accept
+        ct state established,related counter accept comment "respostas de conexões aceitas"
 
-        ip saddr 10.10.1.0/24 ip daddr 10.10.2.10 tcp dport { 80, 443 } ct state new accept
-        ip saddr 10.10.1.20 ip daddr 10.10.2.10 tcp dport 8080 ct state new accept
+        ip saddr 10.10.1.0/24 ip daddr 10.10.2.10 tcp dport { 80, 443 } ct state new counter accept comment "clientes -> web (80/443)"
+        ip saddr 10.10.1.20 ip daddr 10.10.2.10 tcp dport 8080 ct state new counter accept comment "admin -> web (8080)"
 
-        # limit evita que uma varredura encha o log
+        # limit evita que uma varredura encha o log; drop encerra a avaliação antes do catch-all
         ip saddr 10.10.1.0/24 ip daddr 10.10.2.0/24 counter limit rate 10/second burst 20 packets log prefix "lab BLOQUEIO cliente->servidor:" group 1
+        ip saddr 10.10.1.0/24 ip daddr 10.10.2.0/24 drop
+
         ip saddr 10.10.2.0/24 ip daddr 10.10.1.0/24 counter limit rate 10/second burst 20 packets log prefix "lab BLOQUEIO servidor->cliente:" group 1
+        ip saddr 10.10.2.0/24 ip daddr 10.10.1.0/24 drop
+
+        counter limit rate 10/second burst 20 packets log prefix "lab BLOQUEIO outro:" group 1
     }
 }

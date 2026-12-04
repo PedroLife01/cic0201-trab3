@@ -19,12 +19,12 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHash, VerificationError
 
 # senhas só como hash Argon2id (sal e parâmetros ficam na própria string). Para gerar outro:
-# python3 -c "from argon2 import PasswordHasher; print(PasswordHasher().hash('senha'))"
+# python3 -c "from argon2 import PasswordHasher; print(PasswordHasher(time_cost=2, memory_cost=102400, parallelism=8).hash('senha'))"
 USUARIOS = {
     "alice": "$argon2id$v=19$m=102400,t=2,p=8$xy8IPLvQ9rWecQyMmfayqA$l0fQjy9zmqB+Q+ncPWuLOQ",
 }
-hasher = PasswordHasher()
-# usuário inexistente também passa por um verify, para o tempo de resposta não revelar quem existe
+# mesmos parâmetros do hash guardado, para que usuário inexistente leve o mesmo tempo de verificação
+hasher = PasswordHasher(time_cost=2, memory_cost=102400, parallelism=8)
 HASH_FALSO = hasher.hash(secrets.token_hex(16))
 
 CHAVE_HMAC = os.environ["HMAC_CHAVE"].encode()
